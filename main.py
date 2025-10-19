@@ -4,6 +4,7 @@ import logging
 import os
 import re
 import subprocess
+import sys
 import threading
 import time
 from abc import ABC
@@ -13,6 +14,7 @@ from typing import List
 import paramiko
 import requests
 import websocket
+from pefile import retrieve_flags
 from websocket import WebSocketApp
 
 _LOGGER = logging.getLogger(__name__)
@@ -128,10 +130,14 @@ class PingClient:
     def filter_available_ip(self):
         res = []
         ip_set = set()
+        block_ip_list = [
+            "127.0.0.1",
+            "0.0.0.0",
+        ]
         for message in self.message_list:
             data = json.loads(message)
             ip = data.get("ip")
-            if not ip or ip in ip_set:
+            if not ip or ip in ip_set or ip in block_ip_list:
                 continue
             ip_set.add(ip)
             address = data.get("address")
@@ -267,7 +273,7 @@ class SSHPingTester(BasePingTester):
             return None
 
 
-def find_fastest(max_worker=1, ssh_host=None):
+def find_fastest(max_worker=1, ssh_host=None, sleep=1):
     url_list = [
         "cloud.nikke-kr.com",
         "nikke-en.com",
@@ -286,7 +292,7 @@ def find_fastest(max_worker=1, ssh_host=None):
     ]
 
     def find_one(url):
-        time.sleep(3)
+        time.sleep(sleep)
         try:
             ping_client = PingClient(url, ssh_host=ssh_host)
             ping_client.run()
@@ -326,6 +332,8 @@ def write_to_host(url_ip_dic: dict, host_file=r"C:\Windows\System32\drivers\etc"
         is_contain = any(x in line for x in url_ip_dic.keys())
         if not is_contain or line.startswith("#"):
             new_hosts_list.append(line)
+        elif "# NikkeHost" in line:
+            pass
         else:
             new_hosts_list.append(f"# {line}")
     for url, ip in url_ip_dic.items():
@@ -340,12 +348,10 @@ if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
                         datefmt="%Y-%m-%d %H:%M:%S", handlers=[logging.StreamHandler()])
 
-    res_dic = find_fastest(max_worker=1, ssh_host=None)
-    try:
-        write_to_host(res_dic)
-    except Exception as e:
-        _LOGGER.error(f"写入 hosts 文件失败, {e}")
-        print("写入 hosts 文件失败, 请复制下方内容手动写入")
-        print("==========================\n\n")
-        for url, ip in res_dic.items():
-            print(f"{ip} {url} # NikkeHost")
+    res_dic = find_fastest(max_worker=1, ssh_host="47.76.230.156", sleep=1)
+
+    print("==========================\n\n")
+    for url, ip in res_dic.items():
+        print(f"{ip} {url} # NikkeHost")
+
+    write_to_host(res_dic)
